@@ -1,0 +1,41 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from catalog import inventory, page
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def create(self, folder, title):
+        directory = self.root / folder
+        directory.mkdir()
+        (directory / 'SKILL.md').write_text(
+            '---\nname: '+title+'\ndescription: never-copy-this\n---\nbody-is-private', encoding='utf8')
+        return directory
+
+    def test_alias_and_same_name(self):
+        first = self.create('a', 'draw-shapes')
+        self.create('b', 'draw-shapes')
+        (self.root / 'alias').symlink_to(first, target_is_directory=True)
+        names, missing = inventory([self.root, self.root])
+        self.assertEqual((dict(names), missing), ({'draw-shapes': 2}, 0))
+
+    def test_incomplete_metadata_is_not_a_name(self):
+        folder = self.create('c', 'test')
+        (folder / 'SKILL.md').write_text('---\nname: unfinished',encoding='utf8')
+        self.create('d','<script>')
+        self.assertEqual(inventory([self.root]), ({}, 2))
+
+    def test_no_private_text_or_paths(self):
+        self.create('private-folder', '"花园记录"')
+        result = page(*inventory([self.root]))
+        self.assertIn('花园记录',result)
+        for word in ('private-folder', str(self.root), 'never-copy-this', 'body-is-private'):
+            self.assertNotIn(word, result)
+
+    def test_escape_untrusted_text(self):
+        self.assertIn('&lt;strong&gt;',page({'<strong>':1},0))

@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Generate a local, names-only skill index from an explicit set of roots."""
+import argparse
+import html
+from pathlib import Path
+import re
+import sys
+from collections import Counter
+
+
+def inspect_skill(path):
+    """Read only the short front matter. Never include instructions or paths."""
+    with path.open('rb') as stream:
+        front = stream.read(16384).decode('utf-8-sig', errors='replace')
+    lines = front.splitlines()
+    if not lines or lines[0].strip() != '---':
+        return None
+    name = None
+    for line in lines[1:]:
+        if line.strip() == '---':
+            return name
+        if line.startswith('name:'):
+            value = line[5:].strip().strip('"').strip("'")
+            if re.fullmatch(r'[\w. -]{1,100}', value) and value not in ('.', '..'):
+                name = value
+    return None
+
+
+def inventory(roots):
+    seen = set()
+    names = Counter()
+    missing = 0
+    for root in roots:
+        for folder in sorted(root.iterdir()):
+            if folder.name.startswith('.'):
+                continue
+            try:
+                path = (folder / 'SKILL.md').resolve(strict=True)
+                if not path.is_file():
+                    continue
+                stat = path.stat()
+                ident = (stat.st_dev, stat.st_ino)
+                if ident in seen:
+                    continue
+                seen.add(ident)
+                name = inspect_skill(path)
+                if name is None:
+                    missing += 1
+                else:
+                    names[name] += 1
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except (OSError, RuntimeError):
+                missing += 1
+    return names, missing
+
+
+def page(names, missing):
+    items = ''.join('<li><span>' + html.escape(name) + '</span><b>' +
+                    (str(n) + ' 份同名定义' if n > 1 else '') + '</b></li>'
+                    for name, n in sorted(names.items(), key=lambda p: p[0].casefold()))
+    return '''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本机技能索引</title><style>
+body{font:16px/1.7 system-ui;max-width:760px;margin:6vh auto;padding:0 24px;color:#162946;background:#f6f8fb}
+h1{letter-spacing:-1px}p{color:#4a5d77}input{font:inherit;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #8697ae;border-radius:6px}
+li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d3dfed;overflow-wrap:anywhere}
+li[hidden]{display:none}b{color:#9d4711;font-weight:500;flex:none}ul{padding:0}
+</style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，{missing} 份元数据缺失或不可读。' + '''
+未收录正文和文件路径。请勿分享真实索引。</p>
+<input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off">
+<p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
+const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
+function refresh(){
+ let found=0;
+ for(const item of lines){
+  item.hidden=!item.querySelector('span').textContent.toLowerCase().includes(q.value.trim().toLowerCase());
+  if(!item.hidden)found++;
+ }
+ document.querySelector('#total').textContent=found?'匹配 '+found+' 项':'未找到匹配的名称';
+}
+q.oninput=refresh;refresh()
+</script></html>'''
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
+    args.add_argument('-o', '--output', type=Path, required=True, help='new .html output file')
+    opts = args.parse_args()
+    if opts.output.suffix.lower() != '.html':
+        args.error('输出文件名应以 .html 结尾')
+    try:
+        names, missing = inventory(opts.roots)
+        with opts.output.open('x', encoding='utf8') as file:
+            file.write(page(names, missing))
+    except FileExistsError:
+        sys.exit('输出已存在，请指定新文件名。')
+    except OSError:
+        sys.exit('无法读取指定的目录或写入文件，请检查权限。')
+    print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
+
+
+if __name__ == '__main__':
+    main()
