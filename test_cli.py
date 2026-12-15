@@ -47,3 +47,13 @@ class CliTests(unittest.TestCase):
                 write_index(dest,'test')
         self.assertFalse(dest.exists())
         self.assertEqual(list(self.root.glob('.catalog-*')),[])
+
+    def test_empty_directory_produces_useful_local_page(self):
+        empty = self.root/'empty'
+        empty.mkdir()
+        out = empty/'empty.html'
+        from catalog import page,inventory
+        text=page(*inventory([empty]))
+        self.assertIn('未收录可用名称', text)
+        self.assertNotIn(str(empty), text)
+        self.assertNotIn('<li ',text)

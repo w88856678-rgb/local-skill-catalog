@@ -120,23 +120,31 @@ def page(names, missing):
 body{font:16px/1.7 system-ui;max-width:760px;margin:6vh auto;padding:0 24px;color:#162946;background:#f6f8fb}
 h1{letter-spacing:-1px}p{color:#4a5d77}input{font:inherit;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #8697ae;border-radius:6px}
 li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d3dfed;overflow-wrap:anywhere}
-li[hidden]{display:none}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
+li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;background:white;border:1px solid #8697ae;border-radius:6px;cursor:pointer}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
 </style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，{missing} 份元数据缺失或不可读。' + '''
 未收录正文和文件路径。请勿分享真实索引。</p>
 <input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off">
 <label><input style="width:auto" type="checkbox" id="repeat"> 只看重复或相近名称</label>
-<p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
+<button id="reset" type="button">清除筛选</button><p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
 const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
 const repeat=document.querySelector('#repeat');
+const normalize=value=>value.normalize('NFKC').toLowerCase().trim();
+const catalog=lines.map(item=>[item,normalize(item.querySelector('span').textContent)]);
 function refresh(){
+ const parts=normalize(q.value).split(/\\s+/).filter(Boolean);
  let found=0;
- for(const item of lines){
-  item.hidden=(repeat.checked && item.dataset.repeat!=='yes') || !item.querySelector('span').textContent.toLowerCase().includes(q.value.trim().toLowerCase());
+ for(const [item,name] of catalog){
+  item.hidden=(repeat.checked && item.dataset.repeat!=='yes') || !parts.every(part=>name.includes(part));
   if(!item.hidden)found++;
  }
- document.querySelector('#total').textContent=found?'匹配 '+found+' 项':'未找到匹配的名称';
+ document.querySelector('#total').textContent=!lines.length?
+   '未收录可用名称。请检查每个子目录是否含 SKILL.md 和有效的 name 字段。':
+   found?'匹配 '+found+' 项':repeat.checked&&!parts.length?'当前没有重复或相近名称':'未找到匹配的名称';
 }
-repeat.onchange=refresh;q.oninput=refresh;refresh()
+repeat.onchange=refresh;q.oninput=refresh;
+document.getElementById('reset').onclick=()=>{q.value='';repeat.checked=false;refresh();q.focus()};
+q.onkeydown=e=>{if(!e.isComposing && e.key==='Escape')document.getElementById('reset').click()};
+refresh();
 </script></html>'''
 
 
