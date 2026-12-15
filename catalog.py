@@ -8,22 +8,42 @@ import sys
 from collections import Counter
 
 
-def inspect_skill(path):
-    """Read only the short front matter. Never include instructions or paths."""
-    with path.open('rb') as stream:
-        front = stream.read(16384).decode('utf-8-sig', errors='replace')
-    lines = front.splitlines()
-    if not lines or lines[0].strip() != '---':
-        return None
+def read_name(stream):
+    """Read only a bounded UTF-8 header. Never fall through into the skill body."""
+    budget = 16384
     name = None
-    for line in lines[1:]:
-        if line.strip() == '---':
+    first = True
+    while budget:
+        line = stream.readline(budget + 1)
+        if not line or len(line) > budget:
+            return None
+        budget -= len(line)
+        try:
+            text = line.decode('utf-8-sig' if first else 'utf-8').rstrip('\r\n')
+        except UnicodeDecodeError:
+            return None
+        if first:
+            first = False
+            if text.rstrip() != '---':
+                return None
+            continue
+        if text.rstrip() == '---':
             return name
-        if line.startswith('name:'):
-            value = line[5:].strip().strip('"').strip("'")
-            if re.fullmatch(r'[\w. -]{1,100}', value) and value not in ('.', '..'):
-                name = value
+        if text.startswith('name:'):
+            value = text[5:].strip()
+            if name is not None:
+                return None
+            if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
+                value = value[1:-1].strip()
+            if not re.fullmatch(r'[\w. -]{1,100}', value) or value in ('.', '..'):
+                return None
+            name = value
     return None
+
+
+def inspect_skill(path):
+    with path.open('rb') as stream:
+        return read_name(stream)
 
 
 def inventory(roots):

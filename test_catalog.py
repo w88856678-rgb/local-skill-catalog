@@ -39,3 +39,16 @@ class CatalogTests(unittest.TestCase):
 
     def test_escape_untrusted_text(self):
         self.assertIn('&lt;strong&gt;',page({'<strong>':1},0))
+
+    def test_stops_reading_at_the_end_of_the_header(self):
+        from io import BytesIO
+        from catalog import read_name
+        stream = BytesIO(b'\xef\xbb\xbf---\r\nname: "Blue"\r\n---\r\nbody')
+        self.assertEqual(read_name(stream),'Blue')
+        self.assertEqual(stream.read(),b'body')
+
+    def test_invalid_and_ambiguous_headers(self):
+        from io import BytesIO
+        from catalog import read_name
+        for data in [b'name: blue\nname: red',b'name: "broken',b'name: \xff',b'name: '+b'a'*17000]:
+            self.assertIsNone(read_name(BytesIO(b'---\n'+data+b'\n---\n')))
