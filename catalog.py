@@ -5,6 +5,7 @@ import html
 import json
 import os
 import tempfile
+import unicodedata
 from pathlib import Path
 import re
 import sys
@@ -93,31 +94,49 @@ def counts(names, missing):
     }
 
 
+def collision_key(name):
+    return unicodedata.normalize('NFKC', name).casefold()
+
+
 def page(names, missing):
-    items = ''.join('<li><span>' + html.escape(name) + '</span><b>' +
-                    (str(n) + ' 份同名定义' if n > 1 else '') + '</b></li>'
-                    for name, n in sorted(names.items(), key=lambda p: p[0].casefold()))
+    totals = Counter()
+    for name, n in names.items():
+        totals[collision_key(name)] += n
+    rows = []
+    for name, n in sorted(names.items(), key=lambda p: (collision_key(p[0]), p[0])):
+        similar = totals[collision_key(name)] - n
+        warnings = []
+        if n > 1:
+            warnings.append(f"{n} 份同名定义")
+        if similar:
+            warnings.append(f"另有 {similar} 份大小写或字宽相近")
+        repeated = 'yes' if warnings else 'no'
+        rows.append(f'<li data-repeat="{repeated}"><span>{html.escape(name)}</span><b>' +
+                    '，'.join(warnings) + '</b></li>')
+    items = ''.join(rows)
     return '''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>本机技能索引</title><style>
 body{font:16px/1.7 system-ui;max-width:760px;margin:6vh auto;padding:0 24px;color:#162946;background:#f6f8fb}
 h1{letter-spacing:-1px}p{color:#4a5d77}input{font:inherit;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #8697ae;border-radius:6px}
 li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d3dfed;overflow-wrap:anywhere}
-li[hidden]{display:none}b{color:#9d4711;font-weight:500;flex:none}ul{padding:0}
+li[hidden]{display:none}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
 </style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，{missing} 份元数据缺失或不可读。' + '''
 未收录正文和文件路径。请勿分享真实索引。</p>
 <input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off">
+<label><input style="width:auto" type="checkbox" id="repeat"> 只看重复或相近名称</label>
 <p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
 const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
+const repeat=document.querySelector('#repeat');
 function refresh(){
  let found=0;
  for(const item of lines){
-  item.hidden=!item.querySelector('span').textContent.toLowerCase().includes(q.value.trim().toLowerCase());
+  item.hidden=(repeat.checked && item.dataset.repeat!=='yes') || !item.querySelector('span').textContent.toLowerCase().includes(q.value.trim().toLowerCase());
   if(!item.hidden)found++;
  }
  document.querySelector('#total').textContent=found?'匹配 '+found+' 项':'未找到匹配的名称';
 }
-q.oninput=refresh;refresh()
+repeat.onchange=refresh;q.oninput=refresh;refresh()
 </script></html>'''
 
 

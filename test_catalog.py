@@ -63,3 +63,10 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(inventory([root,root],within_roots=True),({},3))
         self.assertEqual(inventory([root,self.root],within_roots=True)[0],{'Garden':1})
         self.assertEqual(inventory([root]),({'Garden':1},2))
+
+    def test_unicode_lookalikes_are_flagged_without_being_merged(self):
+        rendered=page({'Book':1,'ＢＯＯＫ':1,'笔记':2,'Paper':1},0)
+        self.assertEqual(rendered.count('data-repeat="yes"'),3)
+        self.assertEqual(rendered.count('data-repeat="no"'),1)
+        self.assertIn('ＢＯＯＫ',rendered)
+        self.assertIn('2 份同名定义',rendered)
