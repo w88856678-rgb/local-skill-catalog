@@ -3,6 +3,8 @@
 import argparse
 import html
 import json
+import os
+import tempfile
 from pathlib import Path
 import re
 import sys
@@ -119,6 +121,17 @@ q.oninput=refresh;refresh()
 </script></html>'''
 
 
+def write_index(path, content):
+    """Publish a complete private file without ever replacing an existing one."""
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.catalog-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(content)
+        os.link(temporary, path)
+    finally:
+        os.unlink(temporary)
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
@@ -134,8 +147,7 @@ def main():
         if opts.counts_only:
             print(json.dumps(counts(names,missing)))
             return
-        with opts.output.open('x', encoding='utf8') as file:
-            file.write(page(names, missing))
+        write_index(opts.output, page(names, missing))
     except FileExistsError:
         sys.exit('输出已存在，请指定新文件名。')
     except (OSError, RuntimeError):

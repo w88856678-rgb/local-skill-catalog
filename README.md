@@ -22,3 +22,5 @@ python3 -m unittest -v
 ### 只需要数量时
 
 运行 `python3 catalog.py examples --counts-only --within-roots`。输出为一行 JSON，分别提供不同名称数、去重后文件数、重复名称组数和跳过数，不生成 HTML，也不输出名称。
+
+目录页先写入同目录的临时文件，完成后才建立目标文件名。目标目录需要支持硬链接。在 macOS 和 Linux 上，新索引默认仅当前用户可读写；复制到其他位置前请重新检查权限。

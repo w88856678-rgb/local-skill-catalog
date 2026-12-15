@@ -26,3 +26,24 @@ class CliTests(unittest.TestCase):
                          dict(unique_names=1,definitions=2,repeated_names=1,skipped=0))
         self.assertNotIn('secret-plant',response.stdout+response.stderr)
         self.assertEqual(len(list(self.root.iterdir())),2)
+
+    def test_new_index_is_private_and_existing_output_kept(self):
+        import os
+        dest=self.root/'index.html'
+        self.assertEqual(self.cli('-o',str(dest)).returncode,0)
+        if os.name=='posix':
+            self.assertEqual(dest.stat().st_mode & 0o077,0)
+        dest.write_text('original',encoding='utf-8')
+        self.assertNotEqual(self.cli('-o',str(dest)).returncode,0)
+        self.assertEqual(dest.read_text(encoding='utf8'),'original')
+        self.assertEqual(list(self.root.glob('.catalog-*')),[])
+
+    def test_interrupted_write_leaves_no_index(self):
+        from unittest.mock import patch
+        from catalog import write_index
+        dest=self.root/'interrupted.html'
+        with patch('catalog.os.link',side_effect=OSError('full')):
+            with self.assertRaises(OSError):
+                write_index(dest,'test')
+        self.assertFalse(dest.exists())
+        self.assertEqual(list(self.root.glob('.catalog-*')),[])
