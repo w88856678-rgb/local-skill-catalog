@@ -166,6 +166,8 @@ def main():
     mode.add_argument('--counts-only', action='store_true', help='print anonymous counts only, no HTML')
     mode.add_argument('-o', '--output', type=Path, help='new .html output file')
     args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
+    args.add_argument('--strict', action='store_true',
+                      help='exit 3 when entries are missing, unreadable or ambiguous')
     opts = args.parse_args()
     if opts.output and opts.output.suffix.lower() != '.html':
         args.error('输出文件名应以 .html 结尾')
@@ -173,13 +175,18 @@ def main():
         names, missing = inventory(opts.roots, within_roots=opts.within_roots)
         if opts.counts_only:
             print(json.dumps(counts(names,missing)))
-            return
-        write_index(opts.output, page(names, missing))
+        else:
+            write_index(opts.output, page(names, missing))
     except FileExistsError:
         sys.exit('输出已存在，请指定新文件名。')
     except (OSError, RuntimeError):
         sys.exit('无法读取指定的目录或写入文件，请检查权限。')
-    print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
+    if not opts.counts_only:
+        print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
+
+    if opts.strict and (missing or not names or
+                        len({collision_key(n) for n in names}) != sum(names.values())):
+        sys.exit(3)
 
 
 if __name__ == '__main__':

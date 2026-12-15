@@ -57,3 +57,11 @@ class CliTests(unittest.TestCase):
         self.assertIn('未收录可用名称', text)
         self.assertNotIn(str(empty), text)
         self.assertNotIn('<li ',text)
+
+    def test_strict_mode_returns_failure_without_printing_names(self):
+        report=self.cli('--counts-only','--strict')
+        self.assertEqual(report.returncode,3)
+        self.assertEqual(json.loads(report.stdout)['definitions'],2)
+        self.assertNotIn('secret-plant',report.stdout+report.stderr)
+        (self.root/'b'/'SKILL.md').write_text('---\nname: sky\n---',encoding='utf8')
+        self.assertEqual(self.cli('--counts-only','--strict').returncode,0)
