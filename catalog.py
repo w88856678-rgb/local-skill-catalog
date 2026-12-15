@@ -2,6 +2,7 @@
 """Generate a local, names-only skill index from an explicit set of roots."""
 import argparse
 import html
+import json
 from pathlib import Path
 import re
 import sys
@@ -81,6 +82,15 @@ def inventory(roots, *, within_roots=False):
     return names, missing
 
 
+def counts(names, missing):
+    return {
+        'unique_names':len(names),
+        'definitions':sum(names.values()),
+        'repeated_names':sum(1 for n in names.values() if n>1),
+        'skipped':missing,
+    }
+
+
 def page(names, missing):
     items = ''.join('<li><span>' + html.escape(name) + '</span><b>' +
                     (str(n) + ' 份同名定义' if n > 1 else '') + '</b></li>'
@@ -112,13 +122,18 @@ q.oninput=refresh;refresh()
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
-    args.add_argument('-o', '--output', type=Path, required=True, help='new .html output file')
+    mode = args.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--counts-only', action='store_true', help='print anonymous counts only, no HTML')
+    mode.add_argument('-o', '--output', type=Path, help='new .html output file')
     args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
     opts = args.parse_args()
-    if opts.output.suffix.lower() != '.html':
+    if opts.output and opts.output.suffix.lower() != '.html':
         args.error('输出文件名应以 .html 结尾')
     try:
         names, missing = inventory(opts.roots, within_roots=opts.within_roots)
+        if opts.counts_only:
+            print(json.dumps(counts(names,missing)))
+            return
         with opts.output.open('x', encoding='utf8') as file:
             file.write(page(names, missing))
     except FileExistsError:
