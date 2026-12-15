@@ -52,3 +52,14 @@ class CatalogTests(unittest.TestCase):
         from catalog import read_name
         for data in [b'name: blue\nname: red',b'name: "broken',b'name: \xff',b'name: '+b'a'*17000]:
             self.assertIsNone(read_name(BytesIO(b'---\n'+data+b'\n---\n')))
+
+    def test_link_limits_and_broken_targets(self):
+        outside=self.create('other','Garden')
+        root=self.root/'selected'
+        root.mkdir()
+        (root/'linked').symlink_to(outside,target_is_directory=True)
+        (root/'broken').symlink_to(self.root/'missing',target_is_directory=True)
+        (root/'loop').symlink_to(root/'loop',target_is_directory=True)
+        self.assertEqual(inventory([root,root],within_roots=True),({},3))
+        self.assertEqual(inventory([root,self.root],within_roots=True)[0],{'Garden':1})
+        self.assertEqual(inventory([root]),({'Garden':1},2))

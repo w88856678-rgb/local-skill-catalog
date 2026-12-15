@@ -46,17 +46,22 @@ def inspect_skill(path):
         return read_name(stream)
 
 
-def inventory(roots):
+def inventory(roots, *, within_roots=False):
     seen = set()
     names = Counter()
     missing = 0
-    for root in roots:
+    allowed = {Path(root).resolve(strict=True) for root in roots}
+    for root in sorted(allowed):
         for folder in sorted(root.iterdir()):
             if folder.name.startswith('.'):
                 continue
             try:
                 path = (folder / 'SKILL.md').resolve(strict=True)
+                if within_roots and not any(r in path.parents for r in allowed):
+                    missing += 1
+                    continue
                 if not path.is_file():
+                    missing += 1
                     continue
                 stat = path.stat()
                 ident = (stat.st_dev, stat.st_ino)
@@ -69,7 +74,8 @@ def inventory(roots):
                 else:
                     names[name] += 1
             except (FileNotFoundError, NotADirectoryError):
-                continue
+                if (folder.is_symlink() and not folder.is_dir()) or (folder/'SKILL.md').is_symlink():
+                    missing += 1
             except (OSError, RuntimeError):
                 missing += 1
     return names, missing
@@ -107,16 +113,17 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
     args.add_argument('-o', '--output', type=Path, required=True, help='new .html output file')
+    args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
     opts = args.parse_args()
     if opts.output.suffix.lower() != '.html':
         args.error('输出文件名应以 .html 结尾')
     try:
-        names, missing = inventory(opts.roots)
+        names, missing = inventory(opts.roots, within_roots=opts.within_roots)
         with opts.output.open('x', encoding='utf8') as file:
             file.write(page(names, missing))
     except FileExistsError:
         sys.exit('输出已存在，请指定新文件名。')
-    except OSError:
+    except (OSError, RuntimeError):
         sys.exit('无法读取指定的目录或写入文件，请检查权限。')
     print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
 
