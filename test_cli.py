@@ -65,3 +65,36 @@ class CliTests(unittest.TestCase):
         self.assertNotIn('secret-plant',report.stdout+report.stderr)
         (self.root/'b'/'SKILL.md').write_text('---\nname: sky\n---',encoding='utf8')
         self.assertEqual(self.cli('--counts-only','--strict').returncode,0)
+
+    def test_strict_reports_ambiguous_groups_without_identifying_files(self):
+        other = self.root / 'second'
+        other.mkdir()
+        for i, name in enumerate(('Garden', 'garden', 'ＧＡＲＤＥＮ', 'Shape', 'shape')):
+            folder = other / str(i)
+            folder.mkdir()
+            (folder / 'SKILL.md').write_text('---\nname: ' + name + '\n---\nbody', encoding='utf-8')
+        for folder in ('a', 'b'):
+            (self.root / folder / 'SKILL.md').unlink()
+        result = self.cli(str(other), str(other), '--within-roots', '--counts-only', '--strict')
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(json.loads(result.stdout), {
+            'unique_names': 5, 'definitions': 5, 'repeated_names': 0,
+            'similar_name_groups': 2, 'skipped': 0,
+        })
+        self.assertEqual(result.stderr, '')
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+
+    def test_exact_duplicates_and_spelling_variants_are_counted_separately(self):
+        def report():
+            result = self.cli('--counts-only', '--strict')
+            self.assertEqual(result.returncode, 3)
+            return json.loads(result.stdout)
+
+        self.assertEqual(report()['similar_name_groups'], 0)
+        folder = self.root / 'extra'
+        folder.mkdir()
+        (folder / 'SKILL.md').write_text('---\nname: SECRET-PLANT\n---', encoding='utf-8')
+        result = report()
+        self.assertEqual(result['definitions'], 3)
+        self.assertEqual(result['repeated_names'], 1)
+        self.assertEqual(result['similar_name_groups'], 1)

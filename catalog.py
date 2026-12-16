@@ -85,13 +85,18 @@ def inventory(roots, *, within_roots=False):
     return names, missing
 
 
-def counts(names, missing):
-    return {
+def counts(names, missing, *, strict=False):
+    result = {
         'unique_names':len(names),
         'definitions':sum(names.values()),
         'repeated_names':sum(1 for n in names.values() if n>1),
         'skipped':missing,
     }
+    if strict:
+        # Count distinct spellings, not duplicate files or pairs in the same group.
+        variants = Counter(collision_key(name) for name in names)
+        result['similar_name_groups'] = sum(n > 1 for n in variants.values())
+    return result
 
 
 def collision_key(name):
@@ -173,8 +178,9 @@ def main():
         args.error('输出文件名应以 .html 结尾')
     try:
         names, missing = inventory(opts.roots, within_roots=opts.within_roots)
+        report = counts(names, missing, strict=opts.strict)
         if opts.counts_only:
-            print(json.dumps(counts(names,missing)))
+            print(json.dumps(report))
         else:
             write_index(opts.output, page(names, missing))
     except FileExistsError:
@@ -184,8 +190,8 @@ def main():
     if not opts.counts_only:
         print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
 
-    if opts.strict and (missing or not names or
-                        len({collision_key(n) for n in names}) != sum(names.values())):
+    if opts.strict and (missing or not names or report['repeated_names']
+                        or report['similar_name_groups']):
         sys.exit(3)
 
 
