@@ -70,3 +70,29 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(rendered.count('data-repeat="no"'),1)
         self.assertIn('ＢＯＯＫ',rendered)
         self.assertIn('2 份同名定义',rendered)
+
+    def test_canonical_equivalents_are_indexed_without_merging_original_names(self):
+        from catalog import counts
+        self.create('a', 'Café')
+        self.create('b', 'Cafe\u0301')
+        self.create('c', 'invalid/segment')
+        names, missing = inventory([self.root])
+        self.assertEqual(dict(names), {'Café': 1, 'Cafe\u0301': 1})
+        self.assertEqual(missing, 1)
+        self.assertEqual(counts(names, missing, strict=True)['similar_name_groups'], 1)
+        rendered = page(names, missing)
+        self.assertEqual(rendered.count('data-repeat="yes"'), 2)
+        for name in names:
+            self.assertIn(name, rendered)
+
+    def test_offline_search_table_matches_the_anonymous_grouping_key(self):
+        import json
+        import unicodedata
+        from catalog import collision_key, fold_exceptions
+        table = json.loads(fold_exceptions())
+        for name in ('Straße', 'STRASSE', 'STRAẞE', 'ΚΟΣ', 'κος', 'κοσ', 'Ｂｏｏｋ', 'Cafe\u0301'):
+            normalized = unicodedata.normalize('NFKC', name)
+            self.assertEqual(''.join(table.get(c, c.lower()) for c in normalized), collision_key(name))
+        rendered = page({'Straße': 1, 'STRASSE': 1}, 0)
+        self.assertIn('const folds=' + fold_exceptions() + ';', rendered)
+        self.assertNotIn('</script', fold_exceptions())

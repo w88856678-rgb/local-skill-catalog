@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 from collections import Counter
+from functools import lru_cache
 
 
 def read_name(stream):
@@ -39,7 +40,9 @@ def read_name(stream):
                 return None
             if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
                 value = value[1:-1].strip()
-            if not re.fullmatch(r'[\w. -]{1,100}', value) or value in ('.', '..'):
+            # Validate canonical characters while retaining the original spelling.
+            canonical = unicodedata.normalize("NFC", value)
+            if not re.fullmatch(r'[\w. -]{1,100}', canonical) or canonical in ('.', '..'):
                 return None
             name = value
     return None
@@ -103,6 +106,15 @@ def collision_key(name):
     return unicodedata.normalize('NFKC', name).casefold()
 
 
+@lru_cache(maxsize=1)
+def fold_exceptions():
+    """Small, name-independent table for case folding in the offline search page."""
+    # JS has lowercase but no full casefold. Only ship the exceptional characters.
+    pairs = {c: c.casefold() for c in map(chr, range(sys.maxunicode + 1))
+             if c.lower() != c.casefold()}
+    return json.dumps(pairs, ensure_ascii=True, separators=(',', ':')).replace('<', r'\u003c')
+
+
 def page(names, missing):
     totals = Counter()
     for name, n in names.items():
@@ -114,7 +126,7 @@ def page(names, missing):
         if n > 1:
             warnings.append(f"{n} 份同名定义")
         if similar:
-            warnings.append(f"另有 {similar} 份大小写或字宽相近")
+            warnings.append(f"另有 {similar} 份写法相近")
         repeated = 'yes' if warnings else 'no'
         rows.append(f'<li data-repeat="{repeated}"><span>{html.escape(name)}</span><b>' +
                     '，'.join(warnings) + '</b></li>')
@@ -133,7 +145,8 @@ li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;backgro
 <button id="reset" type="button">清除筛选</button><p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
 const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
 const repeat=document.querySelector('#repeat');
-const normalize=value=>value.normalize('NFKC').toLowerCase().trim();
+const folds=''' + fold_exceptions() + ''';
+const normalize=value=>Array.from(value.normalize('NFKC'),c=>folds[c] ?? c.toLowerCase()).join('').trim();
 const catalog=lines.map(item=>[item,normalize(item.querySelector('span').textContent)]);
 function refresh(){
  const parts=normalize(q.value).split(/\\s+/).filter(Boolean);
