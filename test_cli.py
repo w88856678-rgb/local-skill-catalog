@@ -98,3 +98,48 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result['definitions'], 3)
         self.assertEqual(result['repeated_names'], 1)
         self.assertEqual(result['similar_name_groups'], 1)
+
+    def test_options_may_appear_between_roots_without_disclosing_them(self):
+        other = self.root / 'extra-root'
+        skill = other / 'alias'
+        skill.mkdir(parents=True)
+        (skill / 'SKILL.md').write_text('---\nname: Leaf\n---\nprivate-note', encoding='utf-8')
+        counts = self.cli('--within-roots', str(other), '--counts-only')
+        self.assertEqual(counts.returncode, 0)
+        self.assertEqual(json.loads(counts.stdout)['definitions'], 3)
+        self.assertEqual(counts.stderr, '')
+        self.assertNotIn('Leaf', counts.stdout)
+        dest = self.root / 'result.html'
+        page = self.cli('-o', str(dest), str(other), '--within-roots')
+        self.assertEqual(page.returncode, 0)
+        text = dest.read_text(encoding='utf-8')
+        self.assertIn('Leaf', text)
+        for token in (str(self.root), 'extra-root', 'private-note'):
+            self.assertNotIn(token, text + page.stdout + page.stderr)
+
+    def test_invalid_arguments_do_not_echo_paths_or_unknown_options(self):
+        secret = str(self.root / 'fictional-path')
+        for options in [
+            ('--counts-only', '--unknown-option', secret),
+            ('--counts-only', '--strict=' + secret),
+            ('-o', secret),
+            ('-o', secret, '--counts-only'),
+        ]:
+            with self.subTest(mode=options[0]):
+                response = self.cli(*options)
+                self.assertEqual(response.returncode, 2)
+                self.assertEqual(response.stdout, '')
+                self.assertNotIn('fictional-path', response.stderr)
+                self.assertNotIn(str(self.root), response.stderr)
+                self.assertNotIn('unknown-option', response.stderr)
+                self.assertNotIn('Traceback', response.stderr)
+                self.assertFalse(Path(secret).exists())
+
+    def test_separator_preserves_a_directory_that_looks_like_an_option(self):
+        leaf = self.root / '--strict' / 'sample'
+        leaf.mkdir(parents=True)
+        (leaf / 'SKILL.md').write_text('---\nname: Twig\n---', encoding='utf-8')
+        response = self.cli('--counts-only', '--', '--strict')
+        self.assertEqual(response.returncode, 0)
+        self.assertEqual(json.loads(response.stdout)['definitions'], 3)
+        self.assertEqual(response.stderr, '')

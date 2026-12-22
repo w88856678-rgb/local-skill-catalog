@@ -177,8 +177,15 @@ def write_index(path, content):
         os.unlink(temporary)
 
 
+class CatalogParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse's message may contain literal directory names or option values.
+        self.print_usage(sys.stderr)
+        self.exit(2, '请检查参数。至少提供一个根目录，并选择 --counts-only 或 -o 文件名。用 --help 查看用法。\n')
+
+
 def main():
-    args = argparse.ArgumentParser(description=__doc__)
+    args = CatalogParser(prog='catalog.py', description=__doc__)
     args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
     mode = args.add_mutually_exclusive_group(required=True)
     mode.add_argument('--counts-only', action='store_true', help='print anonymous counts only, no HTML')
@@ -186,9 +193,15 @@ def main():
     args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
     args.add_argument('--strict', action='store_true',
                       help='exit 3 when entries are missing, unreadable or ambiguous')
-    opts = args.parse_args()
+    argv = sys.argv[1:]
+    if '--' in argv:
+        # Some argparse versions consume the separator during the first pass.
+        first = argv.index('--') + 1
+        argv[first:] = [os.path.join('.', name) if name.startswith('-') else name
+                        for name in argv[first:]]
+    opts = args.parse_intermixed_args(argv)
     if opts.output and opts.output.suffix.lower() != '.html':
-        args.error('输出文件名应以 .html 结尾')
+        args.exit(2, '输出文件名应以 .html 结尾\n')
     try:
         names, missing = inventory(opts.roots, within_roots=opts.within_roots)
         report = counts(names, missing, strict=opts.strict)
