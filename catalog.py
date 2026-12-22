@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Generate a local, names-only skill index from an explicit set of roots."""
 import argparse
+import errno
+import stat
 import html
 import json
 import os
@@ -53,39 +55,73 @@ def inspect_skill(path):
         return read_name(stream)
 
 
-def inventory(roots, *, within_roots=False):
+SKIP_LABELS = {
+    'outside_roots': '超出指定目录',
+    'unresolved_link': '链接失效或循环',
+    'invalid_header': '名称或文件头无效',
+    'unreadable': '文件不可读或类型不支持',
+}
+
+
+def scan(roots, *, within_roots=False):
     seen = set()
     names = Counter()
-    missing = 0
+    skipped = dict.fromkeys(SKIP_LABELS, 0)
     allowed = {Path(root).resolve(strict=True) for root in roots}
+
+    def outside(target):
+        return within_roots and target not in allowed and not any(r in target.parents for r in allowed)
+
     for root in sorted(allowed):
         for folder in sorted(root.iterdir()):
             if folder.name.startswith('.'):
                 continue
             try:
-                path = (folder / 'SKILL.md').resolve(strict=True)
-                if within_roots and not any(r in path.parents for r in allowed):
-                    missing += 1
+                # Check a directory link before looking for a file under its target.
+                if folder.is_symlink():
+                    folder = folder.resolve(strict=True)
+                    if outside(folder):
+                        skipped['outside_roots'] += 1
+                        continue
+                    if not folder.is_dir():
+                        skipped['unreadable'] += 1
+                        continue
+                candidate = folder / 'SKILL.md'
+                try:
+                    candidate.lstat()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue  # Ordinary non-skill directories and files.
+                path = candidate.resolve(strict=True)
+                if outside(path):
+                    skipped['outside_roots'] += 1
                     continue
-                if not path.is_file():
-                    missing += 1
+                info = path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    skipped['unreadable'] += 1
                     continue
-                stat = path.stat()
-                ident = (stat.st_dev, stat.st_ino)
+                ident = (info.st_dev, info.st_ino)
                 if ident in seen:
                     continue
                 seen.add(ident)
                 name = inspect_skill(path)
                 if name is None:
-                    missing += 1
+                    skipped['invalid_header'] += 1
                 else:
                     names[name] += 1
-            except (FileNotFoundError, NotADirectoryError):
-                if (folder.is_symlink() and not folder.is_dir()) or (folder/'SKILL.md').is_symlink():
-                    missing += 1
-            except (OSError, RuntimeError):
-                missing += 1
-    return names, missing
+            except RuntimeError:
+                # Python versions before 3.13 report a link cycle as RuntimeError.
+                skipped['unresolved_link'] += 1
+            except OSError as error:
+                if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                    skipped['unresolved_link'] += 1
+                else:
+                    skipped['unreadable'] += 1
+    return names, skipped
+
+
+def inventory(roots, *, within_roots=False):
+    names, skipped = scan(roots, within_roots=within_roots)
+    return names, sum(skipped.values())
 
 
 def counts(names, missing, *, strict=False):
@@ -115,7 +151,13 @@ def fold_exceptions():
     return json.dumps(pairs, ensure_ascii=True, separators=(',', ':')).replace('<', r'\u003c')
 
 
-def page(names, missing):
+def page(names, missing, reasons=None):
+    summary = ''
+    if reasons and missing:
+        breakdown = ''.join(f'<span>{label} {int(reasons[key])} 项</span>'
+                            for key, label in SKIP_LABELS.items() if reasons[key])
+        summary = '<section id="skips" aria-label="跳过原因">' + breakdown + '</section>'
+
     totals = Counter()
     for name, n in names.items():
         totals[collision_key(name)] += n
@@ -138,16 +180,22 @@ body{font:16px/1.7 system-ui;max-width:760px;margin:6vh auto;padding:0 24px;colo
 h1{letter-spacing:-1px}p{color:#4a5d77}input{font:inherit;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #8697ae;border-radius:6px}
 li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d3dfed;overflow-wrap:anywhere}
 li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;background:white;border:1px solid #8697ae;border-radius:6px;cursor:pointer}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
-</style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，{missing} 份元数据缺失或不可读。' + '''
-未收录正文和文件路径。请勿分享真实索引。</p>
+#skips{display:grid;gap:4px 18px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));padding:12px 16px;border-left:3px solid #b77326;background:#fff6e9;color:#70471c;font-size:14px}
+</style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，跳过 {missing} 项。' + '''
+未收录正文和文件路径。请勿分享真实索引。</p>''' + summary + '''
+<div id="filters">
 <input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off">
 <label><input style="width:auto" type="checkbox" id="repeat"> 只看重复或相近名称</label>
-<button id="reset" type="button">清除筛选</button><p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
+<button id="reset" type="button">清除筛选</button></div><p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
 const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
 const repeat=document.querySelector('#repeat');
 const folds=''' + fold_exceptions() + ''';
 const normalize=value=>Array.from(value.normalize('NFKC'),c=>folds[c] ?? c.toLowerCase()).join('').trim();
 const catalog=lines.map(item=>[item,normalize(item.querySelector('span').textContent)]);
+document.getElementById('filters').hidden=!lines.length;
+const emptyNote=document.getElementById('skips') ?
+  '未收录可用名称。请对照跳过原因检查链接、文件权限和名称格式，再重新生成。' :
+  '未收录可用名称。请检查每个子目录是否含 SKILL.md 和有效的 name 字段。';
 function refresh(){
  const parts=normalize(q.value).split(/\\s+/).filter(Boolean);
  let found=0;
@@ -155,8 +203,7 @@ function refresh(){
   item.hidden=(repeat.checked && item.dataset.repeat!=='yes') || !parts.every(part=>name.includes(part));
   if(!item.hidden)found++;
  }
- document.querySelector('#total').textContent=!lines.length?
-   '未收录可用名称。请检查每个子目录是否含 SKILL.md 和有效的 name 字段。':
+ document.querySelector('#total').textContent=!lines.length?emptyNote:
    found?'匹配 '+found+' 项':repeat.checked&&!parts.length?'当前没有重复或相近名称':'未找到匹配的名称';
 }
 repeat.onchange=refresh;q.oninput=refresh;
@@ -191,6 +238,8 @@ def main():
     mode.add_argument('--counts-only', action='store_true', help='print anonymous counts only, no HTML')
     mode.add_argument('-o', '--output', type=Path, help='new .html output file')
     args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
+    args.add_argument('--explain-skips', action='store_true',
+                      help='include anonymous totals by skip reason in the selected output')
     args.add_argument('--strict', action='store_true',
                       help='exit 3 when entries are missing, unreadable or ambiguous')
     argv = sys.argv[1:]
@@ -203,18 +252,21 @@ def main():
     if opts.output and opts.output.suffix.lower() != '.html':
         args.exit(2, '输出文件名应以 .html 结尾\n')
     try:
-        names, missing = inventory(opts.roots, within_roots=opts.within_roots)
+        names, reasons = scan(opts.roots, within_roots=opts.within_roots)
+        missing = sum(reasons.values())
         report = counts(names, missing, strict=opts.strict)
+        if opts.explain_skips:
+            report['skipped_by_reason'] = reasons
         if opts.counts_only:
             print(json.dumps(report))
         else:
-            write_index(opts.output, page(names, missing))
+            write_index(opts.output, page(names, missing, report.get('skipped_by_reason')))
     except FileExistsError:
         sys.exit('输出已存在，请指定新文件名。')
     except (OSError, RuntimeError):
         sys.exit('无法读取指定的目录或写入文件，请检查权限。')
     if not opts.counts_only:
-        print(f'已收录 {len(names)} 个名称，跳过 {missing} 份异常元数据。')
+        print(f'已收录 {len(names)} 个名称，跳过 {missing} 项。')
 
     if opts.strict and (missing or not names or report['repeated_names']
                         or report['similar_name_groups']):

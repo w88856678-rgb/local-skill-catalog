@@ -96,3 +96,39 @@ class CatalogTests(unittest.TestCase):
         rendered = page({'Straße': 1, 'STRASSE': 1}, 0)
         self.assertIn('const folds=' + fold_exceptions() + ';', rendered)
         self.assertNotIn('</script', fold_exceptions())
+
+    def test_check_folder_link_before_consulting_metadata(self):
+        from catalog import scan
+        from unittest.mock import patch
+        selected = self.root / 'selected'
+        outside = self.root / 'unlisted'
+        selected.mkdir()
+        outside.mkdir()
+        (selected / 'offsite').symlink_to(outside, target_is_directory=True)
+        (selected / 'ordinary').mkdir()
+        (selected / 'notes').touch()
+        names, reasons = scan([selected], within_roots=True)
+        self.assertEqual(names, {})
+        self.assertEqual(reasons['outside_roots'], 1)
+        self.assertEqual(sum(reasons.values()), 1)
+        (outside / 'SKILL.md').write_text('---\nname: Plant\n---', encoding='utf-8')
+        with patch('catalog.inspect_skill') as read:
+            self.assertEqual(scan([selected], within_roots=True)[1], reasons)
+            read.assert_not_called()
+        self.assertEqual(inventory([selected, outside], within_roots=True), ({'Plant':1}, 0))
+
+    def test_linked_files_are_classified_once_without_reading_the_body(self):
+        from catalog import scan
+        root = self.root / 'chosen'
+        outside = self.create('out', 'Excluded')
+        root.mkdir()
+        for label in ('external', 'cycle', 'broken', 'wrong-type'):
+            (root / label).mkdir()
+        (root / 'external' / 'SKILL.md').symlink_to(outside / 'SKILL.md')
+        (root / 'broken' / 'SKILL.md').symlink_to(root / 'not-here')
+        loop = root / 'cycle' / 'SKILL.md'
+        loop.symlink_to(loop)
+        (root / 'wrong-type' / 'SKILL.md').mkdir()
+        names, reasons = scan([root, root], within_roots=True)
+        self.assertEqual(names, {})
+        self.assertEqual(reasons, dict(outside_roots=1, unresolved_link=2, invalid_header=0, unreadable=1))

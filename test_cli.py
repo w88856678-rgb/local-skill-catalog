@@ -143,3 +143,24 @@ class CliTests(unittest.TestCase):
         self.assertEqual(response.returncode, 0)
         self.assertEqual(json.loads(response.stdout)['definitions'], 3)
         self.assertEqual(response.stderr, '')
+
+    def test_optional_skip_breakdown_is_anonymous_and_matches_the_total(self):
+        (self.root / 'a' / 'SKILL.md').write_text('---\ninvalid\n---\nprivate-lines', encoding='utf-8')
+        with TemporaryDirectory() as outside:
+            (self.root / 'outside-name').symlink_to(outside, target_is_directory=True)
+            result = self.cli('--within-roots', '--strict', '--counts-only', '--explain-skips')
+            self.assertEqual(result.returncode, 3)
+            report = json.loads(result.stdout)
+            self.assertEqual(report['skipped'], 2)
+            self.assertEqual(report['skipped_by_reason'], dict(
+                outside_roots=1, unresolved_link=0, invalid_header=1, unreadable=0))
+            self.assertEqual(sum(report['skipped_by_reason'].values()), report['skipped'])
+            self.assertNotIn('secret-plant', result.stdout)
+            dest = self.root / 'report.html'
+            output = self.cli('-o', str(dest), '--within-roots', '--explain-skips')
+            self.assertEqual(output.returncode, 0)
+            text = dest.read_text(encoding='utf-8')
+            self.assertIn('超出指定目录 1 项', text)
+            self.assertIn('名称或文件头无效 1 项', text)
+            for token in [outside, str(self.root), 'private-lines', 'outside-name']:
+                self.assertNotIn(token, text + result.stdout + result.stderr + output.stdout + output.stderr)

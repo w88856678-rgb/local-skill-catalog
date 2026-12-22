@@ -21,6 +21,10 @@ python3 -m unittest -v
 
 对受信任的目录做清点时，可加 `--within-roots`，只接受解析后仍处于显式指定根目录中的文件。指向范围外、失效或循环的链接只计入跳过数量，不在页面显示链接或目标。普通非技能文件夹不计入错误。相同根目录只扫描一次。
 
+使用 `--within-roots` 时，目录链接和技能文件链接分别检查。指向范围外的目录即使没有技能文件也会计入跳过数。明确把该目录加入受信任的根目录列表后，可以收录其中的定义。
+
+如需核对跳过原因，可在命令中加 `--explain-skips`。HTML 会显示各类数量，匿名 JSON 则增加 `skipped_by_reason`。其中 `outside_roots` 表示超出范围，`unresolved_link` 表示链接失效或循环，`invalid_header` 表示名称或文件头无效，`unreadable` 表示无法读取或文件类型不支持。四项合计等于 `skipped`，都不输出具体路径和指令正文。
+
 ### 只需要数量时
 
 运行 `python3 catalog.py examples --counts-only --within-roots`。输出为一行 JSON，分别提供不同名称数、去重后文件数、重复名称组数和跳过数，不生成 HTML，也不输出名称。
