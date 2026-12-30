@@ -189,34 +189,55 @@ li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-b
 li>span{min-width:0;white-space:break-spaces}
 li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;background:white;border:1px solid #8697ae;border-radius:6px;cursor:pointer}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
 #skips{display:grid;gap:4px 18px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));padding:12px 16px;border-left:3px solid #b77326;background:#fff6e9;color:#70471c;font-size:14px}
+#skips + #filters{margin-top:16px}
 </style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，跳过 {missing} 项。' + '''
 未收录正文和文件路径。请勿分享真实索引。</p>''' + summary + '''
 <div id="filters">
-<input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off">
+<input type="search" id="q" aria-label="筛选名称" placeholder="搜索技能名称" autocomplete="off" spellcheck="false">
 <label><input style="width:auto" type="checkbox" id="repeat"> 只看重复或相近名称</label>
 <button id="reset" type="button">清除筛选</button></div><p id="total" role="status"></p><ul>''' + items + '''</ul></main><script>
-const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
+const filters=document.getElementById('filters');
+let q=document.querySelector('#q');
+const lines=[...document.querySelectorAll('li')];
 const repeat=document.querySelector('#repeat');
 const folds=''' + fold_exceptions() + ''';
 const normalize=value=>Array.from(value.normalize('NFKC'),c=>folds[c] ?? c.toLowerCase()).join('').trim().replace(/\\s+/g,' ');
 const catalog=lines.map(item=>[item,normalize(item.querySelector('span').textContent)]);
-document.getElementById('filters').hidden=!lines.length;
+filters.hidden=!lines.length;
 const emptyNote=document.getElementById('skips') ?
   '未收录可用名称。请对照跳过原因检查链接、文件权限和名称格式，再重新生成。' :
   '未收录可用名称。请检查每个子目录是否含 SKILL.md 和有效的 name 字段。';
 function refresh(){
- const parts=normalize(q.value).split(/\\s+/).filter(Boolean);
- let found=0;
+ const parts=[...new Set(normalize(q.value).split(' ').filter(Boolean))];
+ let found=0,excluded=0;
  for(const [item,name] of catalog){
-  item.hidden=(repeat.checked && item.dataset.repeat!=='yes') || !parts.every(part=>name.includes(part));
+  const match=parts.every(part=>name.includes(part));
+  item.hidden=!match || (repeat.checked && item.dataset.repeat!=='yes');
   if(!item.hidden)found++;
+  else if(match)excluded++;
  }
  document.querySelector('#total').textContent=!lines.length?emptyNote:
-   found?'匹配 '+found+' 项':repeat.checked&&!parts.length?'当前没有重复或相近名称':'未找到匹配的名称';
+   found?'匹配 '+found+' 项':repeat.checked&&!parts.length?'当前没有重复或相近名称':
+   excluded?'有 '+excluded+' 项符合关键词，取消「只看重复或相近名称」即可查看。':'未找到匹配的名称';
 }
-repeat.onchange=refresh;q.oninput=refresh;
-document.getElementById('reset').onclick=()=>{q.value='';repeat.checked=false;refresh();q.focus()};
-q.onkeydown=e=>{if(!e.isComposing && e.key==='Escape')document.getElementById('reset').click()};
+function resetFilters(){
+ // An empty search box can still have an undo history. Reset the control too.
+ const previous=q;
+ previous.value='';
+ q=previous.cloneNode(false);
+ previous.replaceWith(q);
+ repeat.checked=false;
+ refresh();
+ q.focus();
+}
+repeat.onchange=refresh;
+filters.oninput=e=>{if(e.target===q)refresh()};
+document.getElementById('reset').onclick=resetFilters;
+filters.onkeydown=e=>{
+ if(e.key!=='Escape' || e.isComposing || e.keyCode===229)return;
+ e.preventDefault();
+ resetFilters();
+};
 refresh();
 </script></html>'''
 
