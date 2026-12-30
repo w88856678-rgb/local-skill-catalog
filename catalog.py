@@ -232,11 +232,11 @@ class CatalogParser(argparse.ArgumentParser):
 
 
 def main():
-    args = CatalogParser(prog='catalog.py', description=__doc__)
-    args.add_argument('roots', type=Path, nargs='+', help='trusted directories containing skill folders')
+    args = CatalogParser(prog='catalog.py', description=__doc__, allow_abbrev=False)
+    args.add_argument('roots', nargs='+', help='trusted directories containing skill folders')
     mode = args.add_mutually_exclusive_group(required=True)
     mode.add_argument('--counts-only', action='store_true', help='print anonymous counts only, no HTML')
-    mode.add_argument('-o', '--output', type=Path, help='new .html output file')
+    mode.add_argument('-o', '--output', type=Path, action='append', help='one new .html output file')
     args.add_argument('--within-roots', action='store_true', help='skip links outside the named directories')
     args.add_argument('--explain-skips', action='store_true',
                       help='include anonymous totals by skip reason in the selected output')
@@ -249,7 +249,14 @@ def main():
         argv[first:] = [os.path.join('.', name) if name.startswith('-') else name
                         for name in argv[first:]]
     opts = args.parse_intermixed_args(argv)
-    if opts.output and opts.output.suffix.lower() != '.html':
+    # Path('') means the working directory. An unset variable must not silently
+    # widen the scan, including when another explicit root was supplied.
+    if any(root == '' for root in opts.roots):
+        args.exit(2, '根目录不能为空。要扫描当前目录，请明确指定 . 或其完整路径。\n')
+    if opts.output and len(opts.output) != 1:
+        args.exit(2, '请只指定一个输出文件。\n')
+    output = opts.output[0] if opts.output else None
+    if output and output.suffix.lower() != '.html':
         args.exit(2, '输出文件名应以 .html 结尾\n')
     try:
         names, reasons = scan(opts.roots, within_roots=opts.within_roots)
@@ -260,7 +267,7 @@ def main():
         if opts.counts_only:
             print(json.dumps(report))
         else:
-            write_index(opts.output, page(names, missing, report.get('skipped_by_reason')))
+            write_index(output, page(names, missing, report.get('skipped_by_reason')))
     except FileExistsError:
         sys.exit('输出已存在，请指定新文件名。')
     except (OSError, RuntimeError):

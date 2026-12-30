@@ -144,6 +144,33 @@ class CliTests(unittest.TestCase):
         self.assertEqual(json.loads(response.stdout)['definitions'], 3)
         self.assertEqual(response.stderr, '')
 
+    def test_empty_root_never_implicitly_scans_the_current_directory(self):
+        script = str(Path(__file__).with_name('catalog.py').resolve())
+        for roots in [('',), ('a', ''), ('--', '')]:
+            with self.subTest(roots=roots):
+                result = subprocess.run([sys.executable, script, '-o', 'index.html', *roots],
+                                        cwd=self.root, capture_output=True, encoding='utf8')
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, '')
+                self.assertNotIn(str(self.root), result.stderr)
+                self.assertFalse((self.root / 'index.html').exists())
+        self.assertEqual(self.cli('', '--counts-only').returncode, 2)
+        self.assertEqual(self.cli('.', '--counts-only').returncode, 0)
+
+    def test_reject_conflicting_destinations_before_creating_any_output(self):
+        for flags in [('-o', 'first.html', '--output=second.html'),
+                      ('--output', 'first.html', '-ofirst.html'),
+                      ('--out', 'first.html')]:
+            with self.subTest(flags=flags):
+                result = self.cli(*flags)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, '')
+                self.assertNotIn('first.html', result.stderr)
+                self.assertNotIn('second.html', result.stderr)
+                self.assertNotIn(str(self.root), result.stderr)
+                self.assertEqual(list(self.root.glob('*.html')), [])
+                self.assertEqual(list(self.root.glob('.catalog-*')), [])
+
     def test_optional_skip_breakdown_is_anonymous_and_matches_the_total(self):
         (self.root / 'a' / 'SKILL.md').write_text('---\ninvalid\n---\nprivate-lines', encoding='utf-8')
         with TemporaryDirectory() as outside:
