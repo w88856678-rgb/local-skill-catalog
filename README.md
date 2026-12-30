@@ -41,6 +41,8 @@ python3 -m unittest -v
 
 ### 匿名检查为什么返回 3
 
-`--counts-only --strict` 的 JSON 额外提供 `similar_name_groups`，统计经过 Unicode NFKC 规范化和大小写折叠后相同的多种写法。比如 `Garden`、`garden` 和 `ＧＡＲＤＥＮ` 算一组。即使 `repeated_names` 和 `skipped` 都是 0，这类名称也会触发严格检查。
+`--counts-only --strict` 的 JSON 额外提供 `similar_name_groups`，统计经过 Unicode NFKC 规范化、大小写折叠和连续空格合并后相同的多种写法。比如 `Garden`、`garden` 和 `ＧＡＲＤＥＮ` 算一组。即使 `repeated_names` 和 `skipped` 都是 0，这类名称也会触发严格检查。
+
+例如 `Blue Sky` 和 `Blue  Sky` 会算作两个原名、一组相近写法。网页显示原有空格，勾选相近名称筛选时能同时看到这两项。只有空格或不可见韩文字母填充符的标题会计入无效文件头。
 
 只有完全同名的多份文件才计入 `repeated_names`。两类问题可同时出现。若没有可用名称，或存在跳过项，严格检查也会返回 3。普通 `--counts-only` 保持原来的四个字段。

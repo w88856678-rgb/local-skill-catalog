@@ -94,6 +94,29 @@ class CatalogTests(unittest.TestCase):
         self.assertIn('ＢＯＯＫ',rendered)
         self.assertIn('2 份同名定义',rendered)
 
+    def test_spacing_variants_are_grouped_but_keep_each_spelling(self):
+        from catalog import collision_key, counts
+        for folder, title in [('one', 'Blue Sky'), ('two', 'Blue  Sky'),
+                              ('three', 'Blue  Sky'), ('four', 'ＢＬＵＥ   SKY')]:
+            self.create(folder, title)
+        names, skipped = inventory([self.root])
+        self.assertEqual(skipped, 0)
+        self.assertEqual({collision_key(n) for n in names}, {'blue sky'})
+        self.assertEqual(counts(names, skipped, strict=True), dict(
+            definitions=4, unique_names=3, repeated_names=1, skipped=0, similar_name_groups=1))
+        rendered = page(names, skipped)
+        self.assertEqual(rendered.count('data-repeat="yes"'), 3)
+        for title in names:
+            self.assertIn('<span>' + title + '</span>', rendered)
+
+    def test_empty_looking_titles_are_skipped_without_excluding_korean_names(self):
+        from catalog import scan
+        for n, title in enumerate(['\u115f', '\u1160', '\u3164', '\uffa0', '\u3164 \u115f', '나무']):
+            self.create(str(n), title)
+        names, reasons = scan([self.root])
+        self.assertEqual(dict(names), {'나무':1})
+        self.assertEqual(reasons['invalid_header'], 5)
+
     def test_canonical_equivalents_are_indexed_without_merging_original_names(self):
         from catalog import counts
         self.create('a', 'Café')

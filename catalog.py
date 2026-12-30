@@ -49,7 +49,9 @@ def read_name(stream):
                 value = value[1:-1].strip()
             # Validate canonical characters while retaining the original spelling.
             canonical = unicodedata.normalize("NFC", value)
-            if not re.fullmatch(r'[\w. -]{1,100}', canonical) or canonical in ('.', '..'):
+            # Hangul fillers are word characters but can form an empty-looking title.
+            visible = canonical.strip(" \u115f\u1160\u3164\uffa0")
+            if not re.fullmatch(r'[\w. -]{1,100}', canonical) or visible in ('', '.', '..'):
                 return None
             name = value
     return None
@@ -144,7 +146,7 @@ def counts(names, missing, *, strict=False):
 
 
 def collision_key(name):
-    return unicodedata.normalize('NFKC', name).casefold()
+    return ' '.join(unicodedata.normalize('NFKC', name).casefold().split())
 
 
 @lru_cache(maxsize=1)
@@ -184,6 +186,7 @@ def page(names, missing, reasons=None):
 body{font:16px/1.7 system-ui;max-width:760px;margin:6vh auto;padding:0 24px;color:#162946;background:#f6f8fb}
 h1{letter-spacing:-1px}p{color:#4a5d77}input{font:inherit;padding:10px 12px;width:100%;box-sizing:border-box;border:1px solid #8697ae;border-radius:6px}
 li{padding:12px 4px;display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #d3dfed;overflow-wrap:anywhere}
+li>span{min-width:0;white-space:break-spaces}
 li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;background:white;border:1px solid #8697ae;border-radius:6px;cursor:pointer}b{color:#9d4711;font-weight:500;font-size:14px;text-align:right;max-width:50%}ul{padding:0}
 #skips{display:grid;gap:4px 18px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));padding:12px 16px;border-left:3px solid #b77326;background:#fff6e9;color:#70471c;font-size:14px}
 </style><main><h1>本机技能索引</h1><p>''' + f'{len(names)} 个名称，跳过 {missing} 项。' + '''
@@ -195,7 +198,7 @@ li[hidden]{display:none}button{font:inherit;padding:2px 10px;margin:10px;backgro
 const q=document.querySelector('#q'),lines=[...document.querySelectorAll('li')];
 const repeat=document.querySelector('#repeat');
 const folds=''' + fold_exceptions() + ''';
-const normalize=value=>Array.from(value.normalize('NFKC'),c=>folds[c] ?? c.toLowerCase()).join('').trim();
+const normalize=value=>Array.from(value.normalize('NFKC'),c=>folds[c] ?? c.toLowerCase()).join('').trim().replace(/\\s+/g,' ');
 const catalog=lines.map(item=>[item,normalize(item.querySelector('span').textContent)]);
 document.getElementById('filters').hidden=!lines.length;
 const emptyNote=document.getElementById('skips') ?

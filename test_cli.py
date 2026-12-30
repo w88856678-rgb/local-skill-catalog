@@ -116,6 +116,21 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result['repeated_names'], 1)
         self.assertEqual(result['similar_name_groups'], 1)
 
+    def test_strict_detects_spacing_only_without_disclosing_the_titles(self):
+        for folder, name in [('a', 'Stone Path'), ('b', 'Stone  Path')]:
+            file = self.root / folder / 'SKILL.md'
+            file.write_text('---\nname: ' + name + '\n---\n', encoding='utf8')
+        strict = self.cli('--counts-only', '--strict')
+        self.assertEqual(strict.returncode, 3)
+        self.assertEqual(json.loads(strict.stdout), dict(
+            definitions=2, unique_names=2, repeated_names=0, skipped=0, similar_name_groups=1))
+        ordinary = self.cli('--counts-only')
+        self.assertEqual(ordinary.returncode, 0)
+        self.assertNotIn('similar_name_groups', json.loads(ordinary.stdout))
+        for report in [ordinary, strict]:
+            self.assertNotIn('Stone', report.stdout + report.stderr)
+            self.assertEqual(report.stderr, '')
+
     def test_options_may_appear_between_roots_without_disclosing_them(self):
         other = self.root / 'extra-root'
         skill = other / 'alias'
