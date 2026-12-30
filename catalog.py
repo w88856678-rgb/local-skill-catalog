@@ -34,12 +34,17 @@ def read_name(stream):
             if text.rstrip() != '---':
                 return None
             continue
-        if text.rstrip() == '---':
-            return name
-        if text.startswith('name:'):
-            value = text[5:].strip()
+        # A document end or the next document start also ends the header.
+        # Never search a later paragraph for a missing name.
+        if re.match(r'^(?:---|\.\.\.)(?:\s|$)', text):
+            tail = text[3:].lstrip()
+            return name if not tail or tail.startswith('#') else None
+        field = re.fullmatch(r"""(?:name|'name'|"name")[ \t]*:(.*)""", text)
+        if field:
             if name is not None:
                 return None
+            # The simple name grammar excludes '#', including inside quotes.
+            value = re.split(r'[ \t]#', field[1], maxsplit=1)[0].strip()
             if len(value) >= 2 and value[0] in "'\"" and value[-1] == value[0]:
                 value = value[1:-1].strip()
             # Validate canonical characters while retaining the original spelling.

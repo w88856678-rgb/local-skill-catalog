@@ -38,6 +38,23 @@ class CliTests(unittest.TestCase):
         self.assertEqual(dest.read_text(encoding='utf8'),'original')
         self.assertEqual(list(self.root.glob('.catalog-*')),[])
 
+    def test_body_and_comments_are_absent_from_both_output_modes(self):
+        for folder, head in [('a', 'description: local\n...'), ('b', 'name: Oak # hidden-note\n--- # end')]:
+            file = self.root / folder / 'SKILL.md'
+            file.write_text('---\n' + head + '\nname: body-only\n---\n', encoding='utf8')
+        result = self.cli('--counts-only', '--strict', '--explain-skips')
+        self.assertEqual(result.returncode, 3)
+        report = json.loads(result.stdout)
+        self.assertEqual(report['definitions'], 1)
+        self.assertEqual(report['skipped_by_reason']['invalid_header'], 1)
+        self.assertNotIn('Oak', result.stdout)
+        output = self.cli('-o', 'page.html', '--explain-skips')
+        self.assertEqual(output.returncode, 0)
+        page = (self.root / 'page.html').read_text(encoding='utf8')
+        self.assertIn('Oak', page)
+        for token in ['body-only', 'hidden-note', str(self.root)]:
+            self.assertNotIn(token, result.stdout + result.stderr + output.stdout + output.stderr + page)
+
     def test_interrupted_write_leaves_no_index(self):
         from unittest.mock import patch
         from catalog import write_index

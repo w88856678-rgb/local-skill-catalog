@@ -47,6 +47,29 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(read_name(stream),'Blue')
         self.assertEqual(stream.read(),b'body')
 
+    def test_document_markers_stop_the_read_even_when_the_header_has_no_name(self):
+        from io import BytesIO
+        from catalog import read_name
+        body = b'name: only-in-body\n---\n\xff'
+        for end in (b'...', b'... # end', b'---\t# end', b'---  ', '---\u00a0'.encode()):
+            for header, expected in [(b'description: example', None), (b'name: Elm', 'Elm')]:
+                with self.subTest(end=end, expected=expected):
+                    stream = BytesIO(b'---\r\n' + header + b'\r\n' + end + b'\r\n' + body)
+                    self.assertEqual(read_name(stream), expected)
+                    self.assertEqual(stream.read(), body)
+
+    def test_quoted_and_spaced_keys_share_the_duplicate_check(self):
+        from io import BytesIO
+        from catalog import read_name
+        for key in ['name ', 'name\t', '"name"', "'name' "]:
+            line = key + ': "Blue Sky" # local note\n'
+            for prefix, expected in [('', 'Blue Sky'), ('name: First\n', None)]:
+                with self.subTest(key=key, prefix=prefix):
+                    source = '---\n' + prefix + line + '---\n'
+                    self.assertEqual(read_name(BytesIO(source.encode())), expected)
+        for invalid in ['name: "Blue # Sky"', 'name: # missing', 'name: Garden#note', '  name: Nested']:
+            self.assertIsNone(read_name(BytesIO(('---\n' + invalid + '\n---\n').encode())))
+
     def test_invalid_and_ambiguous_headers(self):
         from io import BytesIO
         from catalog import read_name
